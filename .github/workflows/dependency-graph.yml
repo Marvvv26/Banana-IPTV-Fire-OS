@@ -1,0 +1,29 @@
+name: Dependency graph
+
+# GitHub can't read Gradle files by itself, so this sends the APK's full list of
+# libraries to the repository's dependency graph. That's what lets Dependabot
+# raise security alerts for libVLC and the Android libraries, and lets you
+# export an SBOM from Insights > Dependency graph.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to submit the dependency list
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.11.1'

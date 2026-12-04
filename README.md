@@ -1,0 +1,38 @@
+# Banana IPTV for Fire TV
+
+A clean, remote-friendly IPTV player for Amazon Fire TV and Android TV. Sign in with the Xtream Codes details from **your own IPTV service** to watch Live TV, Movies and Series.
+
+> **Banana IPTV is only a player.** It comes with no channels, films, series, playlists or subscriptions, and it isn't linked to, or endorsed by, any IPTV provider. Only use it with services you are legally allowed to use. See the [Terms of use](TERMS.md).
+
+## Features
+- Live TV with a programme guide, favourites and recently watched channels
+- Movies and Series with posters, Continue watching and next-episode playback
+- Football: today's and upcoming matches found in your own channel list
+- Search across everything, plus a search box on each page
+- Profiles with their own favourites and history, and a kids' profile option
+- VLC's playback engine, with subtitles and audio-track choice
+- Your password is encrypted on the device, and the app sends nothing to anyone but your own service ([Privacy](PRIVACY.md))
+
+## Install on a Fire TV Stick
+1. On the Fire TV, install **Downloader** (by AFTVnews) from the Amazon Appstore.
+2. Go to **Settings › My Fire TV › Developer options** and allow apps from unknown sources for **Downloader**. If you can't see Developer options, open **Settings › My Fire TV › About** and press OK on the device name 7 times.
+3. Open Downloader and enter this address (or the short code, once published):
+   ```
+   https://github.com/Marvvv26/banana-iptv-public/releases/latest/download/BananaIPTV.apk
+   ```
+4. Press **Install**, then **Open**. Accept the notice, then sign in with your own service's server, username and password.
+
+The link above always gets the newest version. To update, run it again and install over the top; your logins and settings stay.
+
+Supports Fire OS 6 and newer (every Fire TV Stick since 2017) and Android TV 7.1+. Not supported: the Vega OS "Fire TV Stick 4K Select".
+
+## Legal
+- [Terms of use](TERMS.md)
+- [Privacy notice](PRIVACY.md)
+- [Open-source notices](THIRD-PARTY-NOTICES.md) (the app uses LibVLC from VideoLAN, under the LGPL-2.1)
+- [Licence](LICENSE): all rights reserved; free to download and use.
+
+The app is independent and is not affiliated with Amazon, VideoLAN, or any broadcaster, sports league or IPTV provider. Rights holders can contact the author through this repository's Issues.
+
+## How it's built
+GitHub Actions builds and signs every version from this source, and attaches it to [Releases](../../releases). Every push is scanned with Semgrep, and Dependabot keeps components up to date. The signing key is held only in the repository's secrets.

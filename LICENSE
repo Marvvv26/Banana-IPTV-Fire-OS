@@ -1,0 +1,21 @@
+Banana IPTV
+Copyright (c) 2026 the Banana IPTV author. All rights reserved.
+
+This repository is public so that people can see how the app works and
+download it. Publishing it does not grant any licence to the source code.
+
+You may download, install and use the Banana IPTV app free of charge for
+personal, non-commercial use, under the Terms of use in TERMS.md.
+
+Without the author's written permission you may not copy, modify, publish,
+distribute, sublicense or sell the source code or the app, or any modified
+version of them, in whole or in part.
+
+Third-party components included in the app (such as LibVLC from VideoLAN)
+are licensed under their own terms, listed in THIRD-PARTY-NOTICES.md.
+Nothing in this licence limits the rights those licences give you over
+those components.
+
+THE APP AND SOURCE CODE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED. TO THE FULLEST EXTENT PERMITTED BY LAW, THE AUTHOR IS
+NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THEIR USE.

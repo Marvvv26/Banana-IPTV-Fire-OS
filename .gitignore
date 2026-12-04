@@ -1,0 +1,15 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.idsig
+.idea/
+*.iml
+node_modules/
+out/
+
+# signing keys never go in the repository
+signing/
+*.jks
+*.keystore

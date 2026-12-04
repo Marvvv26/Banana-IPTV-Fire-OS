@@ -1,0 +1,78 @@
+plugins {
+    id 'com.android.application'
+    id 'org.cyclonedx.bom'
+}
+
+// Version shown in the app and used by Android to decide what's an update.
+def appVersionName = '1.0.0'
+def appVersionCode = 1
+
+android {
+    namespace 'uk.banana.iptv'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'uk.bananaiptv.player'   // the public app: installs alongside any other Banana IPTV build
+        minSdk 25          // Fire OS 6 and newer: every Fire TV Stick since 2017 (not the Vega OS "4K Select")
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersionName
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'   // all Fire TV devices and Android TV boxes
+        }
+    }
+
+    signingConfigs {
+        release {
+            // The signing key is never in this (public) repository: the build writes it
+            // from the KS_FILE secret, and its password comes from the KS_PASS secret.
+            storeFile rootProject.file('signing/public-release.jks')
+            storePassword System.getenv('KS_PASS') ?: ''
+            keyAlias 'bananapublic'
+            keyPassword System.getenv('KS_PASS') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging true }   // compressed native libraries: smaller download
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "BananaIPTV-FireTV-${appVersionName}.apk"
+        }
+    }
+}
+
+dependencies {
+    // VLC's playback engine: plays everything the VLC app plays, including subtitles,
+    // HEVC/AV1 in software when the Fire TV has no hardware decoder for it.
+    implementation 'org.videolan.android:libvlc-all:3.7.8'
+}
+
+// SBOM: lists every library that ships inside the APK (CycloneDX JSON).
+cyclonedxBom {
+    includeConfigs = ["releaseRuntimeClasspath"]
+    projectType = "application"
+    schemaVersion = "1.5"
+    outputName = "bom"
+    outputFormat = "json"
+    includeLicenseText = false
+}

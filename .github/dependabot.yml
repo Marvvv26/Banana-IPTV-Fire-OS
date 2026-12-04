@@ -1,0 +1,30 @@
+# Dependabot: weekly pull requests when a library or build action has an update.
+# Security fixes also come through as soon as they're published, once
+# "Dependabot security updates" is switched on in Settings > Advanced Security.
+version: 2
+updates:
+  - package-ecosystem: gradle        # libVLC, Android build tools
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    # Big version jumps of the build tools need hands-on work and give the app nothing,
+    # so only offer them as fixes within the current version.
+    ignore:
+      - dependency-name: com.android.application
+        update-types: [version-update:semver-major]
+      - dependency-name: org.cyclonedx.bom
+        update-types: [version-update:semver-major]
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']

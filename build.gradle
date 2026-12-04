@@ -1,0 +1,4 @@
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+    id 'org.cyclonedx.bom' version '1.10.0' apply false   // software bill of materials (SBOM)
+}

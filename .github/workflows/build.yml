@@ -1,0 +1,106 @@
+name: Build Fire TV APK (public)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to publish the build under Releases
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Bundle the TV interface
+        run: |
+          mkdir -p app/src/main/assets/web
+          npx --yes esbuild@0.25.0 web/src/main.js --bundle --minify --target=chrome61 --format=iife --outfile=app/src/main/assets/web/app.js
+          cp web/index.html web/tv.css web/logo.svg app/src/main/assets/web/
+          cp -r web/licenses app/src/main/assets/web/
+
+      - name: Build the APK
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KS_FILE: ${{ secrets.KS_FILE }}
+        run: |
+          if [ -n "$KS_PASS" ] && [ -n "$KS_FILE" ]; then
+            # The signing key exists only as a secret; it's written for this build and never committed.
+            mkdir -p signing
+            printf '%s' "$KS_FILE" | base64 -d > signing/public-release.jks
+            gradle --no-daemon assembleRelease
+            rm -f signing/public-release.jks
+          else
+            echo "::warning::The KS_FILE and KS_PASS secrets aren't set yet, so this is a test build only (not for installing)."
+            gradle --no-daemon assembleDebug
+          fi
+
+      - name: Check the home-screen icon is findable
+        run: |
+          APK=$(ls app/build/outputs/apk/*/*.apk | head -1)
+          echo "Icon and banner files inside $APK:"
+          unzip -l "$APK" | grep -E 'res/(drawable|mipmap)[^/]*/(ic_launcher|banner)\.png' || true
+          # Fire TV only shows a sideloaded app's icon if these keep their real names.
+          unzip -l "$APK" | grep -qE 'res/drawable-xhdpi[^/]*/ic_launcher\.png' || { echo "::error::ic_launcher.png isn't in a drawable-xhdpi folder"; exit 1; }
+          unzip -l "$APK" | grep -qE 'res/drawable-xhdpi[^/]*/banner\.png' || { echo "::error::banner.png isn't in a drawable-xhdpi folder"; exit 1; }
+
+      - name: Upload the APK
+        # main builds go to Releases instead (build files count towards GitHub's 500 MB limit)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BananaIPTV-FireTV
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Software bill of materials (SBOM)
+        run: |
+          gradle --no-daemon :app:cyclonedxBom
+          cp app/build/reports/bom.json BananaIPTV-FireTV-sbom.cdx.json
+
+      - name: Upload the SBOM
+        # main builds go to Releases instead (build files count towards GitHub's 500 MB limit)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BananaIPTV-FireTV-SBOM
+          path: BananaIPTV-FireTV-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 3
+
+      # Also publish the build as a GitHub Release, so the newest one is always
+      # under "Releases" on the repository's front page.
+      - name: Publish to Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KS_PASS: ${{ secrets.KS_PASS }}
+        shell: bash
+        run: |
+          [ -n "$KS_PASS" ] || { echo "Test build only, not published."; exit 0; }
+          VER=$(grep -m1 "def appVersionName" app/build.gradle | sed -E "s/.*'(.*)'.*/\\1/")
+          TAG="v$VER"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "Banana IPTV for Fire TV $TAG" --notes "Banana IPTV is a media player only: it includes no channels, playlists or subscriptions. Use it only with services you are legally allowed to use (see TERMS.md). Built automatically from ${GITHUB_SHA::7}."
+          # A fixed name too, so one link always gets the newest version:
+          # https://github.com/<owner>/<repo>/releases/latest/download/BananaIPTV.apk
+          cp app/build/outputs/apk/release/*.apk BananaIPTV.apk
+          gh release upload "$TAG" BananaIPTV.apk app/build/outputs/apk/release/*.apk BananaIPTV-FireTV-sbom.cdx.json --clobber
+          gh release edit "$TAG" --latest
