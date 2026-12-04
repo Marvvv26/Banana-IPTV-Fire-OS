@@ -16,7 +16,7 @@ A clean, remote-friendly IPTV player for Amazon Fire TV and Android TV. Sign in 
 ## Install on a Fire TV Stick
 1. On the Fire TV, install **Downloader** (by AFTVnews) from the Amazon Appstore.
 2. Go to **Settings › My Fire TV › Developer options** and allow apps from unknown sources for **Downloader**. If you can't see Developer options, open **Settings › My Fire TV › About** and press OK on the device name 7 times.
-3. Open Downloader and enter this address (or the short code, once published):
+3. Open Downloader and type the code **3593294** (or the address `aftv.news/3593294`). The full address is:
    ```
    https://github.com/Marvvv26/Banana-IPTV-Fire-OS/releases/latest/download/BananaIPTV.apk
    ```
