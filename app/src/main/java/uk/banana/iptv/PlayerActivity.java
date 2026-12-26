@@ -81,7 +81,8 @@ public class PlayerActivity extends Activity {
     private String ua = "";
     private String acctUrl = ""; // player_api.php?username&password (to check connection limits)
     private int bufferMs = 3000;
-    private String subsPref = "off"; // "off" or "on"
+    private String subsPref = "off";
+    private int subSize = 16; // VLC relative font size (smaller = bigger text)
     private String profile = "";      // "<profile id>|" for extra profiles, "" for the main one
 
     // engine
@@ -129,7 +130,7 @@ public class PlayerActivity extends Activity {
             ArrayList<String> opts = new ArrayList<>();
             opts.add("--http-reconnect");
             opts.add("--audio-time-stretch");
-            opts.add("--freetype-rel-fontsize=16");
+            opts.add("--freetype-rel-fontsize=" + subSize);   // Settings › Playback › Subtitle size
             opts.add("--freetype-color=16777215");
             opts.add("--freetype-background-opacity=0");
             opts.add("--freetype-outline-thickness=4");
@@ -196,6 +197,7 @@ public class PlayerActivity extends Activity {
             aspect = o.optInt("aspect", 0);
             bufferMs = Math.max(500, Math.min(30000, o.optInt("buffer", 3000)));
             subsPref = o.optString("subs", "off");
+            subSize = Math.max(6, Math.min(24, o.optInt("subSize", 16)));
             acctUrl = o.optString("acct", "");
             profile = o.optString("profile", "");
             if (!profile.matches("[A-Za-z0-9]{0,20}\\|?")) profile = "";

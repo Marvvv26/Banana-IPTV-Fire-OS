@@ -26,6 +26,11 @@ The link above always gets the newest version. To update, run it again and insta
 
 Supports Fire OS 6 and newer (every Fire TV Stick since 2017) and Android TV 7.1+. Not supported: the Vega OS "Fire TV Stick 4K Select".
 
+## What's new in 1.0.1
+- Subtitle size in Settings › Playback (Small to Extra large).
+- Search boxes on Live TV, Movies and Series keep spaces as you type.
+- Football: fewer non-football programmes in the match list.
+
 ## Legal
 - [Terms of use](TERMS.md)
 - [Privacy notice](PRIVACY.md)

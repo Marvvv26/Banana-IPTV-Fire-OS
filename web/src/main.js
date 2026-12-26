@@ -14,7 +14,7 @@ const { Xtream, fromGetPhp, b64 } = require('./xtream.js');
 const { search } = require('./search.js');
 const LEGAL = require('./legal.js');
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 // Server filled in when someone adds a new login, so they only type their
 // username and password. Change it here if the provider's address changes
 // ('' leaves the box empty). Editing an existing login keeps its own server.
@@ -102,7 +102,7 @@ const N = window.BananaNative || (function mock() {
 const netFetch = (url, opts) => fetch('/net?u=' + encodeURIComponent(url), opts);
 
 // ----------------------------------------------------------------- settings
-const S = Object.assign({ liveFormat: 'auto', player: 'builtin', resume: 'ask', aspect: 0, accent: '#FB923C', buffer: 3000, subs: 'off' }, LS.get('ay.settings', {}));
+const S = Object.assign({ liveFormat: 'auto', player: 'builtin', resume: 'ask', aspect: 0, accent: '#FB923C', buffer: 3000, subs: 'off', subSize: 16 }, LS.get('ay.settings', {}));
 const saveSettings = () => LS.set('ay.settings', S);
 function applyAccent() { document.documentElement.style.setProperty('--accent', S.accent); }
 
@@ -720,7 +720,7 @@ function playLive(list, i) {
 }
 // Settings the player needs. acct lets it check the login's connection limit when a stream fails.
 function playerOpts() {
-  return { aspect: S.aspect, buffer: S.buffer, subs: S.subs, acct: A.xt ? A.xt.apiUrl({}) : '', profile: profPrefix() };
+  return { aspect: S.aspect, buffer: S.buffer, subs: S.subs, subSize: S.subSize, acct: A.xt ? A.xt.apiUrl({}) : '', profile: profPrefix() };
 }
 function rememberRecent(id) {
   const l = (A.ps.recentLive || []).filter((x) => x !== id);
@@ -1227,7 +1227,7 @@ function vsection(title, tiles) {
 function setFilter(where, q) {
   const input = $(where === 'live' ? '#liveFilter' : '#vodFilter');
   if (where === 'live') A.liveFilter = q; else A.vodFilter[vodKind] = q;
-  if (input.value !== q) input.value = q;
+  if (input.value.trim() !== q) input.value = q;   // keep spaces while typing ("in time")
   input.closest('.mini-search').classList.toggle('has-text', !!q);
   input.placeholder = where === 'live' ? 'Search channels' : (vodKind === 'movies' ? 'Search movies' : 'Search series');
 }
@@ -1553,6 +1553,7 @@ const FOOTBALL_WORDS = /\b(football|soccer|premier league|championship|fa cup|ef
 const NOT_FOOTBALL = /\b(nfl|american football|rugby|gaelic|gaa|hurling|afl|aussie rules|australian football|redzone|super bowl|ncaa|college football|fantasy football|madden)\b/i;
 const NOT_A_MATCH = /\b(highlights?|replay|review|classics?|best of|goals|preview|magazine|legends|catch-?up|news|weekly|countdown|debate|podcast|stories|documentary|rewind|reloaded|greatest|top 10|hall of fame|the 100|100 club|soccer am|supplement|quiz|breakfast|lunchtime|sports desk|transfer)\b/i;
 const VS = /\s(v|vs\.?)\s/i;
+const SPORTS_CHAN = /sport|football|soccer|\bepl\b|premier|tnt|bein|dazn|eurosport|espn|uefa|laliga|la liga|viaplay|premier ?sports|setanta|arena|ppv|\bevent|match|goal|\bmutv|lfc ?tv|club ?tv/i;
 const LIVE_WORD = /\blive\b/i;
 const SPORTY = /\b(sports?|football|soccer|premier|league|liga|serie|bundesliga|uefa|epl|tnt|bt|sky ?sports|dazn|bein|viaplay|eurosport|espn|supersport|ppv|events?|match|cup|laliga|premier ?sports|prime|stadium)\b/i;
 const qualityRank = (n) => (/\b(uhd|4k)\b/i.test(n) ? 0 : /\bfhd\b/i.test(n) ? 1 : /\bhd\b/i.test(n) ? 2 : /\bsd\b/i.test(n) ? 4 : 3);
@@ -1622,9 +1623,12 @@ function findMatches() {
   const pins = new Set(fbPinned());
   FB.progs.forEach((progs, chans) => {
     const pinned = chans.some((c) => pins.has(c.id)); // your channels: no need for the word "football"
+    const sportsChan = pinned || chans.some((c) => SPORTS_CHAN.test(c.name + ' ' + (A.live.catName.get(c.cat) || '')));
     progs.forEach((p) => {
       if (p.stop <= now || p.start >= until) return;
-      const text = `${p.title} ${p.desc || ''}`;
+      // A football word only in the description ("Football stars Ryan Fitzpatrick…")
+      // counts on sports channels; elsewhere the title has to say it.
+      const text = sportsChan ? `${p.title} ${p.desc || ''}` : p.title;
       if ((!pinned && !FOOTBALL_WORDS.test(text)) || NOT_FOOTBALL.test(text) || NOT_A_MATCH.test(p.title)) return;
       const compEntry = COMPS.find(([, re]) => re.test(text));
       const compInTitle = compEntry && compEntry[1].test(p.title);
@@ -1821,6 +1825,8 @@ function renderPane(name) {
     p.appendChild(seg('Picture', [[0, 'Fit'], [1, 'Fill'], [2, 'Zoom']], S.aspect, (v) => { S.aspect = v; saveSettings(); }));
     p.appendChild(seg('Buffer', [[1500, 'Low (faster start)'], [3000, 'Normal'], [8000, 'High (fewer pauses)']], S.buffer, (v) => { S.buffer = v; saveSettings(); }));
     p.appendChild(seg('Subtitles', [['off', 'Off unless I choose'], ['on', 'On when available']], S.subs, (v) => { S.subs = v; saveSettings(); }));
+    // VLC's relative font size: a smaller number means bigger text.
+    p.appendChild(seg('Subtitle size', [[20, 'Small'], [16, 'Normal'], [12, 'Large'], [9, 'Extra large']], S.subSize, (v) => { S.subSize = v; saveSettings(); }));
     p.appendChild(seg('Films and episodes', [['ask', 'Ask to resume'], ['always', 'Always resume']], S.resume, (v) => { S.resume = v; saveSettings(); }));
     const ext = N.externalPlayer();
     p.appendChild(el('div', 'note', (ext ? 'External player found: ' + ext + '. ' : 'No external player installed. Get VLC from the Amazon Appstore if you want one. ') +

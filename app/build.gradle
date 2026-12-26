@@ -4,8 +4,8 @@ plugins {
 }
 
 // Version shown in the app and used by Android to decide what's an update.
-def appVersionName = '1.0.0'
-def appVersionCode = 1
+def appVersionName = '1.0.1'
+def appVersionCode = 2
 
 android {
     namespace 'uk.banana.iptv'
