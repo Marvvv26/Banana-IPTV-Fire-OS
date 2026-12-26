@@ -9,7 +9,8 @@ A clean, remote-friendly IPTV player for Amazon Fire TV and Android TV. Sign in 
 - Movies and Series with posters, Continue watching and next-episode playback
 - Football: today's and upcoming matches found in your own channel list
 - Search across everything, plus a search box on each page
-- Profiles with their own favourites and history, and a kids' profile option
+- Profiles with their own favourites and history, a kids' profile option and PIN locks
+- Subtitle size, colour and timing, preferred sound language, hidden categories and programme reminders
 - VLC's playback engine, with subtitles and audio-track choice
 - Your password is encrypted on the device, and the app sends nothing to anyone but your own service ([Privacy](PRIVACY.md))
 
@@ -25,6 +26,14 @@ A clean, remote-friendly IPTV player for Amazon Fire TV and Android TV. Sign in 
 The link above always gets the newest version. To update, run it again and install over the top; your logins and settings stay.
 
 Supports Fire OS 6 and newer (every Fire TV Stick since 2017) and Android TV 7.1+. Not supported: the Vega OS "Fire TV Stick 4K Select".
+
+## What's new in 1.0.2
+- **Subtitles your way:** white or yellow text, and an optional black box behind it (Settings › Playback).
+- **Subtitle and sound timing:** in the player, press ☰ › Subtitle timing or Sound timing to nudge them in half-second steps.
+- **Preferred sound language:** films with several soundtracks start in your language (Settings › Playback).
+- **PIN lock:** set a 4-digit PIN to lock profiles and hide adult categories until it's entered (Settings › PIN & categories).
+- **Hide categories:** highlight a category, press ☰ and choose Hide. Bring them back in Settings › PIN & categories.
+- **Reminders:** press ☰ on a channel to be reminded about its next programme, or on a Football match for 5 minutes before kick-off. Your reminders are listed in Settings › History.
 
 ## What's new in 1.0.1
 - Subtitle size in Settings › Playback (Small to Extra large).

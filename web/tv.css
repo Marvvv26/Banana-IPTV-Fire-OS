@@ -302,3 +302,8 @@ main { flex: 1; position: relative; min-height: 0; }
 .legal-p.focus { color: var(--text, #fff); background: var(--panel2); outline: none; box-shadow: none; transform: none; }
 .legal-p.mono { font-family: monospace; font-size: 1.1rem; white-space: pre-wrap; }
 #dlgText { white-space: pre-line; }
+.pin-wrap { margin: 1.2rem 0 .4rem; background: var(--panel2); border-radius: .8rem; padding: .6rem 1rem; }
+.pin-wrap input { width: 100%; background: none; border: 0; outline: none; color: inherit; font: inherit; font-size: 2.4rem; letter-spacing: .8rem; text-align: center; }
+.set-list { display: flex; flex-direction: column; gap: .6rem; margin: .6rem 0 1.4rem; }
+.set-item { display: flex; align-items: center; gap: 1rem; font-size: 1.3rem; }
+.set-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

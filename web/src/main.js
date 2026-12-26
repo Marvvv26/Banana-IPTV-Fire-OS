@@ -14,7 +14,7 @@ const { Xtream, fromGetPhp, b64 } = require('./xtream.js');
 const { search } = require('./search.js');
 const LEGAL = require('./legal.js');
 
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 // Server filled in when someone adds a new login, so they only type their
 // username and password. Change it here if the provider's address changes
 // ('' leaves the box empty). Editing an existing login keeps its own server.
@@ -102,7 +102,7 @@ const N = window.BananaNative || (function mock() {
 const netFetch = (url, opts) => fetch('/net?u=' + encodeURIComponent(url), opts);
 
 // ----------------------------------------------------------------- settings
-const S = Object.assign({ liveFormat: 'auto', player: 'builtin', resume: 'ask', aspect: 0, accent: '#FB923C', buffer: 3000, subs: 'off', subSize: 16 }, LS.get('ay.settings', {}));
+const S = Object.assign({ liveFormat: 'auto', player: 'builtin', resume: 'ask', aspect: 0, accent: '#FB923C', buffer: 3000, subs: 'off', subSize: 16, subColor: 'white', subBox: false, audioLang: '', lockAdult: false }, LS.get('ay.settings', {}));
 const saveSettings = () => LS.set('ay.settings', S);
 function applyAccent() { document.documentElement.style.setProperty('--accent', S.accent); }
 
@@ -131,7 +131,8 @@ const favKey = () => 'ay.fav.' + (A.pl ? A.pl.id : '') + profSuffix();
 const cwKey = () => 'ay.cw.' + (A.pl ? A.pl.id : '') + profSuffix();
 // Kids profiles hide adult categories everywhere.
 const ADULT = /\b(adult|adults|xxx|18\+|\+18|porn|erotic|for adults)\b/i;
-const allowed = (name) => !(A.prof && A.prof.kids) || !ADULT.test(String(name || ''));
+const adultHidden = () => !!(A.prof && A.prof.kids) || (S.lockAdult && !A.adultUnlocked && !!LS.get('ay.pin', null));
+const allowed = (name) => !adultHidden() || !ADULT.test(String(name || ''));
 function loadUserData() {
   A.favs = Object.assign({ live: [], movie: [], series: [] }, LS.get(favKey(), {}));
   A.cw = LS.get(cwKey(), {});
@@ -189,6 +190,7 @@ function closeDialog(force) {
   if ($('#dialog').classList.contains('hidden')) return;
   if (!force && $('#dialog').classList.contains('locked')) return;   // must pick a button
   $('#dialog').classList.remove('locked');
+  $$('.pin-wrap').forEach((x) => x.remove());
   $('#dialog').classList.add('hidden');
   if (dlgPrev && document.body.contains(dlgPrev)) focus(dlgPrev, true);
   else focusDefault();
@@ -598,6 +600,7 @@ $$('.nav').forEach((b) => {
 // ---------------------------------------------------------------- playlists
 function savePlaylists() { LS.set('ay.playlists', A.playlists); LS.set('ay.active', A.activeId); }
 async function connect(pl) {
+  hidCache = null; hidVer++;
   const pass = N.secretGet('pl_' + pl.id);
   if (!pass) { openSetup(pl, 'Please enter the password for this playlist again.'); return false; }
   status('Connecting to ' + pl.name + '…');
@@ -720,7 +723,7 @@ function playLive(list, i) {
 }
 // Settings the player needs. acct lets it check the login's connection limit when a stream fails.
 function playerOpts() {
-  return { aspect: S.aspect, buffer: S.buffer, subs: S.subs, subSize: S.subSize, acct: A.xt ? A.xt.apiUrl({}) : '', profile: profPrefix() };
+  return { aspect: S.aspect, buffer: S.buffer, subs: S.subs, subSize: S.subSize, subColor: S.subColor, subBox: S.subBox, audioLang: S.audioLang, acct: A.xt ? A.xt.apiUrl({}) : '', profile: profPrefix() };
 }
 function rememberRecent(id) {
   const l = (A.ps.recentLive || []).filter((x) => x !== id);
@@ -732,7 +735,7 @@ function recentChannels() {
 }
 function favChannels() { return A.favs.live.map((id) => A.live.byId.get(id)).filter(Boolean); }
 function channelsFor(cat) {
-  if (cat === '__all') return A.live.list;
+  if (cat === '__all') return visibleLive();
   if (cat === '__fav') return favChannels();
   if (cat === '__recent') return recentChannels();
   return A.live.byCat.get(cat) || [];
@@ -757,6 +760,8 @@ function chanCtx(ch, list, i) {
     { label: pinned ? '⚽  Remove from Football' : '⚽  Add to Football (always check it for matches)', fn: () => toggleFbPin(ch) },
     { label: 'Open in VLC / external player', fn: () => N.openExternal(liveUrls(ch.id)[0], ch.name) },
   ];
+  const next = nowNext(cachedEpg(ch.id)).next[0];
+  if (next) items.splice(2, 0, { label: `⏰  Remind me: ${next.title} at ${hhmm(next.start)}`, fn: () => addReminder({ ch: ch.id, title: next.title, start: next.start }) });
   items.title = ch.name;
   return items;
 }
@@ -765,6 +770,123 @@ function refreshAfterFav() {
   if (A.screen === 'home') SCREENS.home.enter(true);
   if (A.screen === 'vod') vodGrid.refresh();
 }
+
+// ------------------------------------------------- hidden categories (per playlist)
+const hidKey = () => 'ay.hiddenCats.' + (A.pl ? A.pl.id : '');
+let hidCache = null, hidVer = 0;
+const hiddenSet = () => hidCache || (hidCache = new Set(LS.get(hidKey(), [])));
+const isHiddenCat = (kind, id) => hiddenSet().has(kind + ':' + id);
+const visMemo = {};
+function visibleList(key, all, kind) {
+  const hs = hiddenSet();
+  if (!hs.size) return all;
+  const m = visMemo[key];
+  if (m && m.all === all && m.ver === hidVer) return m.list;
+  const list = all.filter((x) => !hs.has(kind + ':' + x.cat));
+  visMemo[key] = { all, ver: hidVer, list };
+  return list;
+}
+const visibleLive = () => visibleList('live', A.live ? A.live.list : [], 'live');
+const visibleVod = (kind) => visibleList(kind, A.vod[kind] ? A.vod[kind].list : [], kind);
+function catCtx(kind, c) {
+  if (!c || c.special || c.id === '__all') return null;
+  const items = [
+    { label: 'Hide this category', primary: true, fn: () => toggleHiddenCat(kind, c) },
+    { label: 'Cancel' },
+  ];
+  items.title = c.name;
+  items.text = 'Hidden categories disappear from the lists. Show them again in Settings › PIN & categories.';
+  return items;
+}
+function toggleHiddenCat(kind, c) {
+  const key = kind + ':' + c.id;
+  const l = LS.get(hidKey(), []);
+  const i = l.indexOf(key);
+  if (i >= 0) l.splice(i, 1); else l.push(key);
+  LS.set(hidKey(), l);
+  hidCache = null; hidVer++;
+  if (i < 0) toast('Hidden: ' + c.name);
+  afterHide();
+}
+function afterHide() {
+  if (A.screen === 'live' && A.live) {
+    const items = liveCatItems();
+    const keep = Math.max(0, items.findIndex((x) => x.id === A.liveCat));
+    liveCatList.setItems(items, keep);
+    if (isHiddenCat('live', A.liveCat) || items.findIndex((x) => x.id === A.liveCat) < 0) setLiveCat('__all', 'force');
+    else setLiveCat(A.liveCat, 'force');
+  }
+  if (A.screen === 'vod' && A.vod[vodKind]) {
+    const items = vodCatItems(vodKind);
+    const keep = Math.max(0, items.findIndex((x) => x.id === A.vodCat[vodKind]));
+    vodCatList.setItems(items, keep);
+    setVodCat(items.findIndex((x) => x.id === A.vodCat[vodKind]) < 0 ? '__all' : A.vodCat[vodKind], true);
+  }
+}
+
+// ------------------------------------------------------------------- PIN
+// Stored as a salted SHA-256 hash, never the PIN itself.
+async function pinHash(pin, salt) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+  return Array.from(new Uint8Array(d)).map((b) => (b < 16 ? '0' : '') + b.toString(16)).join('');
+}
+function askPin(title, text, onPin) {
+  const wrap = el('div', 'f input-wrap pin-wrap');
+  const inp = document.createElement('input');
+  inp.type = 'password'; inp.inputMode = 'numeric'; inp.maxLength = 4; inp.autocomplete = 'off';
+  wrap.appendChild(inp);
+  openDialog(title, text, [{ label: 'OK', primary: true, fn: () => onPin(String(inp.value || '').trim()) }, { label: 'Cancel' }]);
+  $('#dlgBtns').parentNode.insertBefore(wrap, $('#dlgBtns'));
+  wrap.tabIndex = -1;
+  focus(wrap);
+}
+function verifyPin(onOk) {
+  const ps = LS.get('ay.pin', null);
+  if (!ps) { onOk(); return; }
+  askPin('Enter your PIN', '', async (v) => {
+    try { if (await pinHash(v, ps.salt) === ps.hash) { onOk(); return; } } catch (e) { /* fall through */ }
+    toast('Wrong PIN');
+  });
+}
+function setPin(done) {
+  askPin('Choose a 4-digit PIN', 'You\'ll need it to open locked profiles, show adult categories and change these settings.', (a) => {
+    if (!/^\d{4}$/.test(a)) { toast('The PIN must be 4 digits'); return; }
+    askPin('Enter the PIN again', '', async (b) => {
+      if (a !== b) { toast('The PINs didn\'t match'); return; }
+      const salt = Array.from(crypto.getRandomValues(new Uint8Array(12))).map((x) => x.toString(16)).join('');
+      try { LS.set('ay.pin', { salt, hash: await pinHash(a, salt) }); toast('PIN set'); if (done) done(); }
+      catch (e) { toast('Couldn\'t save the PIN on this device'); }
+    });
+  });
+}
+
+// ------------------------------------------------------------ reminders
+// Checked every 30 seconds while the app is running; a note pops up 5 minutes before.
+const remKey = () => 'ay.reminders.' + (A.pl ? A.pl.id : '');
+const reminders = () => LS.get(remKey(), []);
+function addReminder(r) {
+  const l = reminders().filter((x) => !(x.ch === r.ch && x.start === r.start));
+  l.push(r);
+  LS.set(remKey(), l.slice(-50));
+  toast(`⏰ Reminder set: ${r.title}, ${hhmm(r.start)}`);
+}
+function fireReminder(r) {
+  const ch = A.live && A.live.byId.get(r.ch);
+  const line = `${r.title} starts at ${hhmm(r.start)}${ch ? ' on ' + ch.name : ''}`;
+  try { N.toast('⏰ ' + line); } catch (e) { /* not on the TV */ }
+  if (dialogOpen()) return;
+  openDialog('⏰ Starting soon', line, [ch ? { label: '▶  Watch now', primary: true, fn: () => playLive([ch], 0) } : null, { label: 'Dismiss' }].filter(Boolean));
+}
+function checkReminders() {
+  if (!A.pl) return;
+  const now = Date.now();
+  const l = reminders();
+  let changed = false;
+  l.forEach((r) => { if (!r.fired && r.start - 5 * 60000 <= now && now < r.start + 15 * 60000) { r.fired = true; changed = true; fireReminder(r); } });
+  const keep = l.filter((r) => r.start + 15 * 60000 > now);
+  if (changed || keep.length !== l.length) LS.set(remKey(), keep);
+}
+setInterval(checkReminders, 30000);
 
 const liveCatList = new VList($('#liveCats'), {
   rowH: 4.4, cls: 'cat-row',
@@ -775,6 +897,7 @@ const liveCatList = new VList($('#liveCats'), {
   },
   onFocus: debounce((c) => { if (A.screen === 'live' && c) setLiveCat(c.id); }, 220),
   onSelect(c) { setLiveCat(c.id); liveList.enter(); },
+  ctx(c) { return catCtx('live', c); },
 });
 const liveList = new VList($('#liveList'), {
   rowH: 6.4, cls: 'ch-row', emptyText: 'No channels here yet.',
@@ -820,10 +943,10 @@ function setLiveCat(id, mode) {
 }
 function liveCatItems() {
   return [
-    { id: '__all', name: 'All channels', ico: '≡', count: A.live.list.length },
+    { id: '__all', name: 'All channels', ico: '≡', count: visibleLive().length },
     { id: '__fav', name: 'Favourites', ico: '★', special: true },
     { id: '__recent', name: 'Recently viewed', ico: '↺', special: true },
-  ].concat(A.live.cats);
+  ].concat(A.live.cats.filter((c) => !isHiddenCat('live', c.id)));
 }
 const showLiveInfo = (ch) => {
   $('#liLogo').replaceWith(Object.assign(logoBox(ch.logo, ch.name), { id: 'liLogo' }));
@@ -920,7 +1043,7 @@ function vodItems(kind, cat) {
   const v = A.vod[kind];
   if (!v) return [];
   let l;
-  if (cat === '__all') l = v.list.slice();
+  if (cat === '__all') l = visibleVod(kind).slice();
   else if (cat === '__fav') l = A.favs[favKind(kind)].map((id) => v.byId.get(id)).filter(Boolean);
   else if (cat === '__cw') l = continueItems().filter((c) => c.kind === favKind(kind)).map((c) => v.byId.get(c.id)).filter(Boolean);
   else l = (v.byCat.get(cat) || []).slice();
@@ -934,10 +1057,10 @@ function vodItems(kind, cat) {
 function vodCatItems(kind) {
   const v = A.vod[kind];
   return [
-    { id: '__all', name: kind === 'movies' ? 'All movies' : 'All series', ico: '≡', count: v ? v.list.length : 0 },
+    { id: '__all', name: kind === 'movies' ? 'All movies' : 'All series', ico: '≡', count: v ? visibleVod(kind).length : 0 },
     { id: '__fav', name: 'Favourites', ico: '★', special: true },
     { id: '__cw', name: 'Continue watching', ico: '▶', special: true },
-  ].concat(v ? v.cats : []);
+  ].concat(v ? v.cats.filter((c) => !isHiddenCat(kind, c.id)) : []);
 }
 function posterCard(c, v) {
   const p = el('div', 'poster');
@@ -970,6 +1093,7 @@ const vodCatList = new VList($('#vodCats'), {
   },
   onFocus: debounce((c) => { if (A.screen === 'vod' && c) setVodCat(c.id); }, 220),
   onSelect(c) { setVodCat(c.id); vodGrid.enter(); },
+  ctx(c) { return catCtx(vodKind, c); },
 });
 const vodGrid = new VGrid($('#vodGrid'), {
   cols: 6, ratio: 1.68, emptyText: 'Nothing here yet.',
@@ -1438,7 +1562,8 @@ function renderProfiles() {
   const box = $('#profList');
   box.textContent = '';
   A.profiles.forEach((p) => {
-    const t = btn('prof' + (p === A.prof ? ' cur' : ''), null, () => (profManaging ? editProfile(p) : pickProfile(p)));
+    const t = btn('prof' + (p === A.prof ? ' cur' : ''), null, () => (profManaging ? (p.locked ? verifyPin(() => editProfile(p)) : editProfile(p))
+      : (p.locked && p !== A.prof ? verifyPin(() => pickProfile(p)) : pickProfile(p))));
     const a = el('div', 'pa', initials(p.name));
     a.style.background = p.color;
     t.appendChild(a);
@@ -1495,6 +1620,10 @@ function editProfile(p) {
   fillChoice($('#peColours'), COLOURS.map((c) => [c, c, c]), peDraft.color, (v) => { peDraft.color = v; });
   fillChoice($('#pePlaylists'), [['', 'Last used']].concat(A.playlists.map((x) => [x.id, x.name])), peDraft.playlist, (v) => { peDraft.playlist = v; });
   fillChoice($('#peKids'), [[false, 'No'], [true, 'Yes, hide adult categories']], !!peDraft.kids, (v) => { peDraft.kids = v; });
+  fillChoice($('#peLock'), [[false, 'No'], [true, 'Yes, ask for the PIN']], !!peDraft.locked, (v) => {
+    if (v && !LS.get('ay.pin', null)) { toast('Set a PIN first: Settings › PIN & categories'); }
+    peDraft.locked = v && !!LS.get('ay.pin', null);
+  });
   $('#peDelete').classList.toggle('hidden', !p || p.id === '');
   go('profedit');
 }
@@ -1674,6 +1803,7 @@ function matchTile(m, now) {
   t.addEventListener('click', () => playLive(list, 0));
   t._ctx = () => {
     const items = list.slice(0, 12).map((c, i) => ({ label: (i === 0 ? '▶  ' : '') + 'Watch on ' + c.name, primary: i === 0, fn: () => playLive(list, i) }));
+    if (m.p.start > Date.now()) items.push({ label: '⏰  Remind me 5 minutes before kick-off', fn: () => addReminder({ ch: list[0].id, title: m.label, start: m.p.start }) });
     items.title = m.label;
     items.text = 'Up and down in the player flicks between these channels.';
     return items;
@@ -1787,8 +1917,8 @@ function seg(label, options, value, onPick) {
   row.appendChild(s);
   return row;
 }
-function renderPane(name) {
-  if (setTab === name && $('#setPane').children.length && name !== 'playlists') return;
+function renderPane(name, force) {
+  if (!force && setTab === name && $('#setPane').children.length && name !== 'playlists') return;
   setTab = name;
   $$('.set-tab').forEach((b) => b.classList.toggle('active', b.dataset.pane === name));
   const p = $('#setPane');
@@ -1827,6 +1957,9 @@ function renderPane(name) {
     p.appendChild(seg('Subtitles', [['off', 'Off unless I choose'], ['on', 'On when available']], S.subs, (v) => { S.subs = v; saveSettings(); }));
     // VLC's relative font size: a smaller number means bigger text.
     p.appendChild(seg('Subtitle size', [[20, 'Small'], [16, 'Normal'], [12, 'Large'], [9, 'Extra large']], S.subSize, (v) => { S.subSize = v; saveSettings(); }));
+    p.appendChild(seg('Subtitle colour', [['white', 'White'], ['yellow', 'Yellow']], S.subColor, (v) => { S.subColor = v; saveSettings(); }));
+    p.appendChild(seg('Subtitle background', [[false, 'Outline only'], [true, 'Black box (busy pictures)']], !!S.subBox, (v) => { S.subBox = v; saveSettings(); }));
+    p.appendChild(seg('Preferred sound language', [['', 'The video\'s own'], ['english', 'English'], ['french', 'French'], ['spanish', 'Spanish'], ['portuguese', 'Portuguese'], ['arabic', 'Arabic']], S.audioLang, (v) => { S.audioLang = v; saveSettings(); }));
     p.appendChild(seg('Films and episodes', [['ask', 'Ask to resume'], ['always', 'Always resume']], S.resume, (v) => { S.resume = v; saveSettings(); }));
     const ext = N.externalPlayer();
     p.appendChild(el('div', 'note', (ext ? 'External player found: ' + ext + '. ' : 'No external player installed. Get VLC from the Amazon Appstore if you want one. ') +
@@ -1853,8 +1986,64 @@ function renderPane(name) {
     p.appendChild(el('h2', '', 'History'));
     p.appendChild(btn('btn', 'Clear recently viewed channels', () => { N.clearPlayerState('recentLive'); readPlayerState(); A.ps.recentLive = []; toast('Cleared'); }));
     p.appendChild(btn('btn', 'Clear Continue watching', () => { A.cw = {}; LS.set(cwKey(), A.cw); N.clearPlayerState('resume'); readPlayerState(); toast('Cleared'); }));
+    p.appendChild(el('h2', '', 'Reminders'));
+    const rem = reminders().filter((r) => r.start + 15 * 60000 > Date.now()).sort((a, b) => a.start - b.start);
+    if (!rem.length) p.appendChild(el('div', 'note', 'No reminders. Set one from a channel\'s ☰ menu (next programme) or a match in Football.'));
+    else {
+      const list = el('div', 'set-list');
+      rem.forEach((r) => {
+        const ch = A.live && A.live.byId.get(r.ch);
+        const row = el('div', 'set-item');
+        row.appendChild(el('span', 'grow', `${dayLabel(r.start) === 'Today' ? '' : dayLabel(r.start) + ' '}${hhmm(r.start)}  ·  ${r.title}${ch ? '  ·  ' + ch.name : ''}`));
+        row.appendChild(btn('btn', 'Remove', () => { LS.set(remKey(), reminders().filter((x) => !(x.ch === r.ch && x.start === r.start))); renderPane('history', true); }));
+        list.appendChild(row);
+      });
+      p.appendChild(list);
+    }
+    p.appendChild(el('h2', '', 'Clear'));
     p.appendChild(btn('btn', 'Clear favourites for this playlist', () => openDialog('Clear all favourites?', '', [
       { label: 'Clear', primary: true, fn: () => { A.favs = { live: [], movie: [], series: [] }; LS.set(favKey(), A.favs); toast('Cleared'); } }, { label: 'Cancel' }])));
+  } else if (name === 'parental') {
+    p.appendChild(el('h2', '', 'PIN'));
+    const hasPin = !!LS.get('ay.pin', null);
+    p.appendChild(el('div', 'note', hasPin ? 'A PIN is set. It protects locked profiles, adult categories (if locked) and these settings.'
+      : 'Set a 4-digit PIN to lock profiles or hide adult categories.'));
+    if (!hasPin) p.appendChild(btn('btn primary', 'Set a PIN', () => setPin(() => renderPane('parental', true))));
+    else {
+      p.appendChild(btn('btn', 'Change PIN', () => verifyPin(() => setPin(() => renderPane('parental', true)))));
+      p.appendChild(btn('btn', 'Remove PIN', () => verifyPin(() => {
+        LS.del ? LS.del('ay.pin') : localStorage.removeItem('ay.pin');
+        A.profiles.forEach((x) => { x.locked = false; }); saveProfiles();
+        const wasLocked = S.lockAdult; S.lockAdult = false; saveSettings();
+        toast('PIN removed'); renderPane('parental', true); if (wasLocked && A.pl) connect(A.pl);
+      })));
+      p.appendChild(seg('Adult categories', [[false, 'Show them'], [true, 'Hide them until the PIN is entered']], !!S.lockAdult, (v) => verifyPin(() => {
+        S.lockAdult = v; A.adultUnlocked = false; saveSettings(); toast('Updating your lists…'); if (A.pl) connect(A.pl);
+      })));
+      if (S.lockAdult) p.appendChild(btn('btn', A.adultUnlocked ? 'Hide adult categories again' : 'Show adult categories until the app closes', () => {
+        if (A.adultUnlocked) { A.adultUnlocked = false; if (A.pl) connect(A.pl); renderPane('parental', true); return; }
+        verifyPin(() => { A.adultUnlocked = true; if (A.pl) connect(A.pl); renderPane('parental', true); });
+      }));
+      p.appendChild(el('div', 'note', 'To lock a profile: press the profile button (top right) › Manage › pick the profile › Needs PIN.'));
+    }
+    p.appendChild(el('h2', '', 'Hidden categories'));
+    const hid = [...hiddenSet()];
+    if (!hid.length) p.appendChild(el('div', 'note', 'None. To hide a category, highlight it in Live TV, Movies or Series and press ☰ (Menu).'));
+    else {
+      const names = { live: 'Live TV', movies: 'Movies', series: 'Series' };
+      const list = el('div', 'set-list');
+      hid.forEach((key) => {
+        const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+        const src = kind === 'live' ? (A.live ? A.live.cats : []) : (A.vod[kind] ? A.vod[kind].cats : []);
+        const c = src.find((x) => x.id === id);
+        const row = el('div', 'set-item');
+        row.appendChild(el('span', 'grow', (c ? c.name : 'Category ' + id) + '  ·  ' + (names[kind] || kind)));
+        row.appendChild(btn('btn', 'Show again', () => { toggleHiddenCat(kind, { id, name: c ? c.name : id }); renderPane('parental', true); }));
+        list.appendChild(row);
+      });
+      p.appendChild(list);
+      p.appendChild(btn('btn', 'Show all hidden categories', () => { LS.set(hidKey(), []); hidCache = null; hidVer++; afterHide(); renderPane('parental', true); toast('All categories shown'); }));
+    }
   } else if (name === 'legal') {
     // Each paragraph is focusable so the remote can scroll through long text.
     const para = (t, cls) => { const d = el('div', 'f legal-p' + (cls ? ' ' + cls : ''), t); d.tabIndex = -1; p.appendChild(d); };
@@ -1890,7 +2079,7 @@ function renderPane(name) {
 }
 SCREENS.settings = {
   enter() { setTab = ''; renderPane('playlists'); },
-  focus() { focus($('.set-tab[data-pane="playlists"]')); return true; },
+  focus() { focus($('.set-tab.active') || $('.set-tab[data-pane="playlists"]')); return true; },
 };
 function removePlaylist(pl) {
   N.secretDel('pl_' + pl.id);
@@ -1972,7 +2161,7 @@ window.addEventListener('resize', debounce(() => {
 
 function startApp() {
   if (!A.playlists.length) { openSetup(null); hideSplash(); return; }
-  if (A.profiles.length > 1 && S.askProfile !== false) { go('profiles'); hideSplash(); return; }
+  if ((A.profiles.length > 1 && S.askProfile !== false) || (A.prof && A.prof.locked && LS.get('ay.pin', null))) { go('profiles'); hideSplash(); return; }
   connect(playlistFor(A.prof));
 }
 (function start() {

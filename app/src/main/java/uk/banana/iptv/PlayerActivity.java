@@ -83,6 +83,11 @@ public class PlayerActivity extends Activity {
     private int bufferMs = 3000;
     private String subsPref = "off";
     private int subSize = 16; // VLC relative font size (smaller = bigger text)
+    private String subColor = "white";   // Settings › Playback › Subtitle colour
+    private boolean subBox;              // black box behind subtitles
+    private String audioLang = "";       // preferred soundtrack language ("" = the video's default)
+    private long spuDelayMs, audioDelayMs; // timing nudges for the current video
+    private boolean audioChosen;
     private String profile = "";      // "<profile id>|" for extra profiles, "" for the main one
 
     // engine
@@ -131,9 +136,15 @@ public class PlayerActivity extends Activity {
             opts.add("--http-reconnect");
             opts.add("--audio-time-stretch");
             opts.add("--freetype-rel-fontsize=" + subSize);   // Settings › Playback › Subtitle size
-            opts.add("--freetype-color=16777215");
-            opts.add("--freetype-background-opacity=0");
-            opts.add("--freetype-outline-thickness=4");
+            opts.add("--freetype-color=" + ("yellow".equals(subColor) ? 16776960 : 16777215));
+            if (subBox) {   // a solid black box behind the text, for busy pictures
+                opts.add("--freetype-background-color=0");
+                opts.add("--freetype-background-opacity=200");
+                opts.add("--freetype-outline-thickness=0");
+            } else {
+                opts.add("--freetype-background-opacity=0");
+                opts.add("--freetype-outline-thickness=4");
+            }
             opts.add("--no-stats");
             vlc = new LibVLC(this, opts);
             mp = new MediaPlayer(vlc);
@@ -198,6 +209,9 @@ public class PlayerActivity extends Activity {
             bufferMs = Math.max(500, Math.min(30000, o.optInt("buffer", 3000)));
             subsPref = o.optString("subs", "off");
             subSize = Math.max(6, Math.min(24, o.optInt("subSize", 16)));
+            subColor = "yellow".equals(o.optString("subColor")) ? "yellow" : "white";
+            subBox = o.optBoolean("subBox", false);
+            audioLang = o.optString("audioLang", "").toLowerCase(Locale.UK).replaceAll("[^a-z]", "");
             acctUrl = o.optString("acct", "");
             profile = o.optString("profile", "");
             if (!profile.matches("[A-Za-z0-9]{0,20}\\|?")) profile = "";
@@ -235,7 +249,7 @@ public class PlayerActivity extends Activity {
         spinner.setVisibility(View.VISIBLE);
         title.setText(it.title);
         sub.setText(it.sub);
-        playing = false; started = false; subsChosen = false;
+        playing = false; started = false; subsChosen = false; audioChosen = false; spuDelayMs = 0; audioDelayMs = 0;
         lastTime = -1; lastTimeAt = System.currentTimeMillis(); startedAt = System.currentTimeMillis();
         knownLength = 0;
         vouts = 0;
@@ -299,6 +313,7 @@ public class PlayerActivity extends Activity {
                 break;
             case MediaPlayer.Event.ESAdded:
                 ui.postDelayed(this::applySubtitlePref, 400);
+                ui.postDelayed(this::applyAudioPref, 400);
                 ui.postDelayed(this::updateBadge, 400);
                 break;
             case MediaPlayer.Event.EndReached:
@@ -454,6 +469,44 @@ public class PlayerActivity extends Activity {
             if (pick < 0) for (MediaPlayer.TrackDescription t : spu) if (t.id >= 0) { pick = t.id; break; }
             if (pick >= 0) mp.setSpuTrack(pick);
         } catch (Throwable ignored) { }
+    }
+
+    /** Picks the soundtrack in the preferred language, if the video has one. */
+    private void applyAudioPref() {
+        if (mp == null || audioChosen || audioLang.isEmpty()) return;
+        try {
+            MediaPlayer.TrackDescription[] tr = mp.getAudioTracks();
+            if (tr == null || tr.length <= 2) return; // "Disable" + a single track: nothing to choose
+            audioChosen = true;
+            for (MediaPlayer.TrackDescription t : tr) {
+                if (t.id >= 0 && t.name != null && languageWord(t.name).equals(audioLang)) { mp.setAudioTrack(t.id); return; }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Subtitle or sound timing, in half-second steps. VLC wants microseconds. */
+    private void timingDialog(final boolean subtitles) {
+        if (mp == null) return;
+        final long ms = subtitles ? spuDelayMs : audioDelayMs;
+        String now = (ms == 0 ? "In time" : String.format(Locale.UK, "%+.1f s", ms / 1000.0));
+        String[] items = {
+                subtitles ? "Show subtitles earlier (−0.5 s)" : "Play sound earlier (−0.5 s)",
+                subtitles ? "Show subtitles later (+0.5 s)" : "Play sound later (+0.5 s)",
+                "Reset", "Done" };
+        dialog = new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle((subtitles ? "Subtitle timing: " : "Sound timing: ") + now)
+                .setItems(items, (d, which) -> {
+                    if (which == 3) return;
+                    long v = which == 2 ? 0 : ms + (which == 0 ? -500 : 500);
+                    v = Math.max(-10000, Math.min(10000, v));
+                    try {
+                        if (subtitles) { mp.setSpuDelay(v * 1000); spuDelayMs = v; }
+                        else { mp.setAudioDelay(v * 1000); audioDelayMs = v; }
+                    } catch (Throwable ignored) { }
+                    ui.post(() -> timingDialog(subtitles));   // stay open for more nudges
+                })
+                .create();
+        dialog.show();
     }
 
     private void pickTrack(final boolean subtitles) {
@@ -862,6 +915,12 @@ public class PlayerActivity extends Activity {
             labels.add("Audio track (" + audioCount + ")");
             acts.add(() -> pickTrack(false));
         }
+        if (spuCount > 0) {
+            labels.add("Subtitle timing" + (spuDelayMs == 0 ? "" : String.format(Locale.UK, " (%+.1f s)", spuDelayMs / 1000.0)));
+            acts.add(() -> timingDialog(true));
+        }
+        labels.add("Sound timing" + (audioDelayMs == 0 ? "" : String.format(Locale.UK, " (%+.1f s)", audioDelayMs / 1000.0)));
+        acts.add(() -> timingDialog(false));
         final String[] aspects = { "Fit", "Fill (stretch)", "Zoom (crop)" };
         labels.add("Picture: " + aspects[aspect] + "  →  " + aspects[(aspect + 1) % 3]);
         acts.add(() -> { aspect = (aspect + 1) % 3; applyAspect(); });
