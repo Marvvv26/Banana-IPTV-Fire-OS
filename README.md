@@ -27,6 +27,11 @@ The link above always gets the newest version. From 1.0.3 the app also tells you
 
 Supports Fire OS 6 and newer (every Fire TV Stick since 2017) and Android TV 7.1+. Not supported: the Vega OS "Fire TV Stick 4K Select".
 
+## What's new in 1.0.4
+- **Add a whole category to Football:** in Live TV, highlight a category (e.g. UK | SKY SPORTS or UK | EPL HUB), press ☰ and choose "Add to Football". Every channel in it is checked, but only football shows up.
+- **Smarter Football page:** darts, snooker, rugby, cricket and other "Championship" or "World Cup" events no longer sneak in; highlights, recaps and magazine shows are left out; matches are named by team ("Coventry City v Chelsea") with every channel showing it on one tile, using the kick-off time when the guide gives it.
+- **Event channels** are shown by fixture and time, oldest-dated ones are dropped, and an event channel for a match in the guide joins that match's tile.
+
 ## What's new in 1.0.3
 - **Update notices:** the app checks for a new version (at most twice a day) and offers **Update now**, which downloads and installs it for you, keeping your logins and settings. You can also check yourself in Settings › About. The first time, Fire TV asks you to allow Banana IPTV to install apps: switch it on, press Back and choose Update again.
 

@@ -14,7 +14,7 @@ const { Xtream, fromGetPhp, b64 } = require('./xtream.js');
 const { search } = require('./search.js');
 const LEGAL = require('./legal.js');
 
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 // Server filled in when someone adds a new login, so they only type their
 // username and password. Change it here if the provider's address changes
 // ('' leaves the box empty). Editing an existing login keeps its own server.
@@ -751,6 +751,17 @@ function toggleFbPin(ch) {
   toast(i >= 0 ? `${ch.name} removed from Football` : `⚽ ${ch.name} added to Football`);
   if (A.screen === 'football') { fbScan(); renderFootball(true); }
 }
+// Whole categories added to Football (per playlist): every channel in them is
+// checked, but a programme still has to look like football to show up.
+const fbCatKey = () => 'ay.fbCats.' + (A.pl ? A.pl.id : '');
+const fbCats = () => LS.get(fbCatKey(), []);
+function toggleFbCat(c) {
+  const l = fbCats(), i = l.indexOf(c.id);
+  if (i >= 0) l.splice(i, 1); else l.push(c.id);
+  LS.set(fbCatKey(), l.slice(0, 100));
+  FB.groups = null; FB.at = 0; FB.ev = null;
+  toast(i >= 0 ? `${c.name} removed from Football` : `⚽ ${c.name} added to Football`);
+}
 function chanCtx(ch, list, i) {
   const f = isFav('live', ch.id);
   const pinned = fbPinned().indexOf(ch.id) >= 0;
@@ -790,12 +801,17 @@ const visibleLive = () => visibleList('live', A.live ? A.live.list : [], 'live')
 const visibleVod = (kind) => visibleList(kind, A.vod[kind] ? A.vod[kind].list : [], kind);
 function catCtx(kind, c) {
   if (!c || c.special || c.id === '__all') return null;
-  const items = [
-    { label: 'Hide this category', primary: true, fn: () => toggleHiddenCat(kind, c) },
-    { label: 'Cancel' },
-  ];
+  const items = [];
+  if (kind === 'live') {
+    const on = fbCats().indexOf(c.id) >= 0;
+    items.push({ label: on ? '⚽  Remove from Football' : '⚽  Add to Football (check all its channels for matches)', primary: true, fn: () => toggleFbCat(c) });
+  }
+  items.push({ label: 'Hide this category', primary: !items.length, fn: () => toggleHiddenCat(kind, c) });
+  items.push({ label: 'Cancel' });
   items.title = c.name;
-  items.text = 'Hidden categories disappear from the lists. Show them again in Settings › PIN & categories.';
+  items.text = kind === 'live'
+    ? 'Football: every channel in this category is checked, but only football shows up. Hidden categories disappear from the lists; show them again in Settings › PIN & categories.'
+    : 'Hidden categories disappear from the lists. Show them again in Settings › PIN & categories.';
   return items;
 }
 function toggleHiddenCat(kind, c) {
@@ -1660,9 +1676,11 @@ $('#peDelete').addEventListener('click', () => {
 // ------------------------------------------------------------------ football
 // Finds football in the provider's own TV guide. Only sports channels are checked,
 // and HD/FHD/SD copies of a channel share one guide lookup.
+// ---- football rules (shared by PC and Fire TV) ----
 const COMPS = [
+  ['Scottish', /\bscottish\b|\bspfl\b/i],
   ['Premier League', /\bpremier league\b|\bepl\b/i],
-  ['Championship', /\bchampionship\b/i],
+  ['Championship', /\b(efl|sky bet) championship\b|\bchampionship football\b/i],
   ['League One / Two', /\bleague (one|two)\b|\bsky bet league\b/i],
   ['FA Cup', /\bfa cup\b/i],
   ['EFL Cup', /\b(efl|carabao) cup\b/i],
@@ -1673,32 +1691,127 @@ const COMPS = [
   ['Serie A', /\bserie a\b/i],
   ['Bundesliga', /\bbundesliga\b/i],
   ['Ligue 1', /\bligue 1\b/i],
-  ['Scottish', /\bscottish\b|\bspfl\b|\bscottish premiership\b/i],
-  ['WSL', /\bwsl\b|women'?s super league/i],
+  ['WSL', /\bwsl\b|\bbarclays women'?s super league\b|\bwomen'?s super league football\b/i],
   ['MLS', /\bmls\b|major league soccer/i],
-  ['Internationals', /\bworld cup\b|\bnations league\b|\beuro 20\d\d\b|\binternational friendly\b|\bqualif(ier|ying)\b/i],
+  ['Internationals', /\bfifa world cup\b|\bworld cup qualif|\bnations league\b|\beuro 20\d\d\b|\binternational friendly\b|\bafcon\b|\bafrica cup of nations\b/i],
 ];
-const FOOTBALL_WORDS = /\b(football|soccer|premier league|championship|fa cup|efl|carabao|champions league|europa league|conference league|la ?liga|serie a|bundesliga|ligue 1|eredivisie|primeira liga|spfl|scottish premiership|wsl|women'?s super league|mls|world cup|nations league|uefa|fifa)\b/i;
-const NOT_FOOTBALL = /\b(nfl|american football|rugby|gaelic|gaa|hurling|afl|aussie rules|australian football|redzone|super bowl|ncaa|college football|fantasy football|madden)\b/i;
-const NOT_A_MATCH = /\b(highlights?|replay|review|classics?|best of|goals|preview|magazine|legends|catch-?up|news|weekly|countdown|debate|podcast|stories|documentary|rewind|reloaded|greatest|top 10|hall of fame|the 100|100 club|soccer am|supplement|quiz|breakfast|lunchtime|sports desk|transfer)\b/i;
+// Words that only mean football. "Championship" and "World Cup" are left out on
+// their own: darts, snooker, cycling and dog shows use them too.
+const FOOTBALL_WORDS = /\b(football|soccer|f[uú]tbol|premier league|sky bet|efl|fa cup|carabao|champions league|europa league|conference league|la ?liga|serie [ab]|bundesliga|ligue 1|eredivisie|primeira liga|spfl|scottish premiership|scottish cup|a-league|copa|libertadores|sudamericana|wsl|mls|fifa|uefa|nations league|afcon)\b/i;
+const NOT_FOOTBALL = /\b(nfl|american football|college football|sec football|rugby|prem rugby|rfl|super league rugby|gaelic|gaa|hurling|afl|aussie rules|australian football|redzone|super bowl|ncaa|fantasy football|madden|darts?|snooker|pool|golf|pga|cricket|t20|test match|tennis|ufc|mma|boxing|kickboxing|fight|wrestling|wwe|nba|basketball|nhl|ice hockey|hockey|iihf|f1|formula|motogp|supercars|nascar|cycling|cyclo-cross|uci|athletics|horse|racing|equestrian|fei|jumping|dog show|archery|dodgeball|pulling|axe|netball|volleyball|handball|baseball|mlb|esports)\b/i;
+const NOT_A_MATCH = /\b(highlights?|replay|review|classics?|best of|goals|preview|magazine|legends|heroes|catch-?up|news|weekly|countdown|debate|podcast|stories|documentary|rewind|reloaded?|greatest|best goals|top 10|hall of fame|the 100|100 club|soccer am|supplement|quiz|breakfast|mornings|lunchtime|sports desk|transfer|interview|full impact|road to glory|matchday|build-?up|show|tonight|extra|estelar|special)\b/i;
+const DESC_NOT_A_MATCH = /\b(look back|looks back|relive|classic|from the archives?|years gone by|best goals|highlights|discussion|analysis of|round-?up|build-up to|catch up|catch-up)\b/i;
+const LIVE_WORD = /\blive\b|\ben vivo\b/i;
+const TEAM = "[A-Z][\\w'’-]*(?:\\s(?:&\\s)?[A-Z][\\w'’-]*){0,3}";
+const TEAM_PATTERNS = [
+  new RegExp(`(${TEAM})\\s+(?:v|vs\\.?)\\s+(${TEAM})`),
+  new RegExp(`(${TEAM})\\s+(?:play host to|host|hosts|welcome|welcomes|entertain|entertains|take on|takes on|face|faces|meet|meets|travel to|visit|visits|se enfrenta a|recibe a|contra)\\s+(${TEAM})`),
+  new RegExp(`(${TEAM})\\s+and\\s+(${TEAM})\\s+(?:meet|clash|lock horns|go head to head)`),
+];
+const STOP_TEAM = /^(The|A|An|In|On|At|Live|Coverage|Action|From|Day|Round|Week|Jornada|Desde|Super|Sunday|Saturday|Monday|Friday|Kick-off)$/;
+function cleanTeam(t) {
+  const w = t.split(/\s+/);
+  while (w.length && STOP_TEAM.test(w[0])) w.shift();
+  return w.join(' ').replace(/[.,]$/, '');
+}
+function teamsOf(text) {
+  for (const re of TEAM_PATTERNS) {
+    const m = re.exec(text);
+    if (m) {
+      const a = cleanTeam(m[1]), b = cleanTeam(m[2]);
+      if (a && b && a !== b) return [a, b];
+    }
+  }
+  return null;
+}
+// Kick-off time written in the description, e.g. "(Kick-off 2.00pm)".
+function kickoffOf(p) {
+  const m = /kick-?off\s*(\d{1,2})[.:](\d{2})\s*(am|pm)?/i.exec(p.desc || '');
+  if (!m) return 0;
+  let h = +m[1];
+  if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12;
+  if (m[3] && /am/i.test(m[3]) && h === 12) h = 0;
+  const d = new Date(p.start); d.setHours(h, +m[2], 0, 0);
+  const k = d.getTime();
+  return k >= p.start - 3600000 && k <= p.stop ? k : 0;
+}
+// p: {title, desc, start, stop}; checkDesc: the channel is a sports channel or one
+// you added, so the description counts too. Returns null when it isn't a match.
+function footballMatch(p, checkDesc) {
+  const title = p.title || '', desc = p.desc || '';
+  const text = checkDesc ? title + ' ' + desc : title;
+  if (!FOOTBALL_WORDS.test(text) || NOT_FOOTBALL.test(title) || NOT_FOOTBALL.test(desc.slice(0, 160))) return null;
+  if (NOT_A_MATCH.test(title.replace(/^\s*live\s*/i, ''))) return null;
+  const live = LIVE_WORD.test(title);
+  if (!live && p.stop - p.start < 50 * 60000) return null; // short slots are clips and recaps
+  const teams = teamsOf(title) || (checkDesc || live ? teamsOf(desc) : null);
+  if (!teams) return null; // "Action from the Premier League" with no teams isn't a fixture
+  if (!live && DESC_NOT_A_MATCH.test(desc)) return null;
+  const comp = COMPS.find(([, re]) => re.test(text));
+  return {
+    comp: comp ? comp[0] : 'Football',
+    teams,
+    label: teams[0] + ' v ' + teams[1],
+    isLive: live || /\b(live|kick-?off)\b/i.test(desc),
+    kickoff: kickoffOf(p),
+  };
+}
+const teamsKey = (teams) => teams.map((t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '')).join('|');
+const matchKey = (m, start) => m.teams.map((t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '')).join('|') + '|' + new Date(start).toDateString();
+// Event channels named after a fixture: "ES01: 20:00 Elche vs Real Betis",
+// "Scottish Cup 1: Aberdeen vs Queen's Park 12:30pm". added = its category was added.
+const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+// A date written in the channel name ("15/02", "Sat 22nd Jun"): skip events that aren't today or tomorrow.
+function staleDate(name, now) {
+  let d = null;
+  let m = /\b(\d{1,2})\/(\d{1,2})\b/.exec(name);
+  if (m) d = [+m[1], +m[2] - 1];
+  m = !d && /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.exec(name);
+  if (m) d = [+m[1], MONTHS.indexOf(m[2].toLowerCase())];
+  if (!d) return false;
+  const t = new Date(now), y = new Date(now + 86400000);
+  return !((d[0] === t.getDate() && d[1] === t.getMonth()) || (d[0] === y.getDate() && d[1] === y.getMonth()));
+}
+function eventTime(name) {
+  const m = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)?\b|\b(\d{1,2})\s*(am|pm)\b/i.exec(name);
+  if (!m) return '';
+  let h = +(m[1] || m[4]); const min = m[2] || '00'; const ap = (m[3] || m[5] || '').toLowerCase();
+  if (h > 23 || +min > 59) return '';
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  return String(h).padStart(2, '0') + ':' + min;
+}
+function eventFromName(name, cat, added, now) {
+  if (!/\s(v|vs\.?)\s/i.test(name)) return null;
+  const text = name + ' ' + (cat || '');
+  if (NOT_FOOTBALL.test(text) || staleDate(name, now || Date.now())) return null;
+  const time = eventTime(name);
+  if (!added && !time) return null;
+  if (!added && !/foot|soccer|uefa|epl|premier|league|cup|ppv|event|match|liga|serie|bundes|sport|fixture|spfl|ucl|uel/i.test(text)) return null;
+  const label = name.replace(/^[^:|]{1,30}[:|]\s*/, '').replace(/^[^-–]{1,25}\s[-–]\s/, '')
+    .replace(/\b\d{1,2}[:.]\d{2}\s*(am|pm)?\b(\/\d{1,2}([:.]\d{2})?\s*(am|pm)?)?|\b\d{1,2}\s*(am|pm)\b(\/\d{1,2}([:.]\d{2})?\s*(am|pm)?)?/gi, '')
+    .replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, '').replace(/\s+(ET|UK|GMT|BST|CET)\b/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s\-–]+|[\s\-–]+$/g, '').replace(/\s+vs?\.?\s+/i, ' v ');
+  return { label, time };
+}
+// ---- end football rules ----
 const VS = /\s(v|vs\.?)\s/i;
 const SPORTS_CHAN = /sport|football|soccer|\bepl\b|premier|tnt|bein|dazn|eurosport|espn|uefa|laliga|la liga|viaplay|premier ?sports|setanta|arena|ppv|\bevent|match|goal|\bmutv|lfc ?tv|club ?tv/i;
-const LIVE_WORD = /\blive\b/i;
 const SPORTY = /\b(sports?|football|soccer|premier|league|liga|serie|bundesliga|uefa|epl|tnt|bt|sky ?sports|dazn|bein|viaplay|eurosport|espn|supersport|ppv|events?|match|cup|laliga|premier ?sports|prime|stadium)\b/i;
 const qualityRank = (n) => (/\b(uhd|4k)\b/i.test(n) ? 0 : /\bfhd\b/i.test(n) ? 1 : /\bhd\b/i.test(n) ? 2 : /\bsd\b/i.test(n) ? 4 : 3);
 const byQuality = (a, b) => qualityRank(a.name) - qualityRank(b.name) || a.name.localeCompare(b.name);
 const baseName = (n) => n.toLowerCase().replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/\b(uhd|4k|fhd|hd|sd|hevc|h\.?265|50 ?fps|60 ?fps|backup|raw|vip|\+1)\b/g, ' ')
   .replace(/^[a-z]{2,3}\s*[|:-]\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const FB = { groups: null, progs: new Map(), done: 0, scanning: false, at: 0, comp: 'All', token: 0 };
+const FB = { ev: null, groups: null, progs: new Map(), done: 0, scanning: false, at: 0, comp: 'All', token: 0 };
 
 function fbGroups() {
   const groups = new Map();
-  const pins = new Set(fbPinned());
-  // Your own football channels first, so they're never cut off by the limit below.
-  const ordered = A.live.list.filter((c) => pins.has(c.id)).concat(A.live.list.filter((c) => !pins.has(c.id)));
+  const pins = new Set(fbPinned()), cats = new Set(fbCats());
+  const mine = (c) => pins.has(c.id) || cats.has(c.cat);
+  // Your own football channels and categories first, so they're never cut off by the limit below.
+  const ordered = A.live.list.filter(mine).concat(A.live.list.filter((c) => !mine(c)));
   ordered.forEach((c) => {
     const text = c.name + ' ' + (A.live.catName.get(c.cat) || '');
-    if (!pins.has(c.id) && (!SPORTY.test(text) || NOT_FOOTBALL.test(text))) return;
+    if (!mine(c) && (!SPORTY.test(text) || NOT_FOOTBALL.test(text))) return;
     const k = baseName(c.name);
     if (!k) return;
     if (!groups.has(k)) groups.set(k, []);
@@ -1736,51 +1849,64 @@ function fbScan() {
   };
   pump();
 }
-function matchLabel(p) {
-  let t = p.title.replace(/^\s*live\s*[:\-–]?\s*/i, '').trim();
-  if (!VS.test(t)) {
-    const m = /([A-Z][\w.'&-]*(?:\s[A-Z][\w.'&-]*){0,3})\s+(?:v|vs\.?)\s+([A-Z][\w.'&-]*(?:\s[A-Z][\w.'&-]*){0,3})/.exec(p.desc || '');
-    if (m) t = `${t}: ${m[1]} v ${m[2]}`;
-  }
-  return t;
-}
 function findMatches() {
   const now = Date.now();
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   const until = day0.getTime() + 2 * 86400000;
   const found = new Map();
-  const pins = new Set(fbPinned());
+  const pins = new Set(fbPinned()), cats = new Set(fbCats());
   FB.progs.forEach((progs, chans) => {
-    const pinned = chans.some((c) => pins.has(c.id)); // your channels: no need for the word "football"
-    const sportsChan = pinned || chans.some((c) => SPORTS_CHAN.test(c.name + ' ' + (A.live.catName.get(c.cat) || '')));
+    // Sports channels and ones you added: the description counts too, but it still has to be football.
+    const checkDesc = chans.some((c) => pins.has(c.id) || cats.has(c.cat) || SPORTS_CHAN.test(c.name + ' ' + (A.live.catName.get(c.cat) || '')));
     progs.forEach((p) => {
       if (p.stop <= now || p.start >= until) return;
-      // A football word only in the description ("Football stars Ryan Fitzpatrick…")
-      // counts on sports channels; elsewhere the title has to say it.
-      const text = sportsChan ? `${p.title} ${p.desc || ''}` : p.title;
-      if ((!pinned && !FOOTBALL_WORDS.test(text)) || NOT_FOOTBALL.test(text) || NOT_A_MATCH.test(p.title)) return;
-      const compEntry = COMPS.find(([, re]) => re.test(text));
-      const compInTitle = compEntry && compEntry[1].test(p.title);
-      if (!VS.test(p.title) && !VS.test(p.desc || '') && !compInTitle && !LIVE_WORD.test(p.title)) return;
-      const key = `${p.title.toLowerCase().replace(/[^a-z0-9]+/g, '')}|${p.start}`;
+      const r = footballMatch(p, checkDesc);
+      if (!r) return;
+      const key = matchKey(r, p.start);
+      const shown = r.kickoff ? Object.assign({}, p, { start: r.kickoff }) : p;
       let m = found.get(key);
       if (!m) {
-        m = { p, comp: compEntry ? compEntry[0] : 'Football', isLive: LIVE_WORD.test(p.title) || /\b(live|kick-?off)\b/i.test(p.desc || ''), label: matchLabel(p), channels: [] };
+        m = { p: shown, comp: r.comp, isLive: r.isLive, label: r.label, teams: r.teams, channels: [], ko: !!r.kickoff };
         found.set(key, m);
+      } else {
+        if (r.kickoff && !m.ko) { m.p = shown; m.ko = true; } else if (!m.ko && p.start < m.p.start) m.p = p;
+        m.isLive = m.isLive || r.isLive;
+        if (m.comp === 'Football') m.comp = r.comp;
       }
+      if (p.stop > m.p.stop) m.p = Object.assign({}, m.p, { stop: p.stop });
       chans.forEach((c) => { if (m.channels.indexOf(c) < 0) m.channels.push(c); });
     });
   });
   const list = [...found.values()];
+  // Event channels named after the same fixture join its tile.
+  const byTeams = new Map(list.map((m) => [teamsKey(m.teams), m]));
+  const evs = eventChannels();
+  evs.forEach((e) => { e.used = false; });
+  evs.forEach((e) => {
+    const t = e.ev.label.split(/\s+v\s+/);
+    const m = t.length === 2 && byTeams.get(teamsKey(t));
+    if (m && m.channels.indexOf(e.c) < 0) { m.channels.push(e.c); e.used = true; }
+  });
   list.forEach((m) => m.channels.sort(byQuality));
   return list.sort((a, b) => a.p.start - b.p.start || a.label.localeCompare(b.label));
 }
+// Channels named after a fixture ("ES01: 20:00 Elche vs Real Betis").
 function eventChannels() {
-  return A.live.list.filter((c) => {
-    const text = c.name + ' ' + (A.live.catName.get(c.cat) || '');
-    return /\s(v|vs\.?)\s/i.test(c.name) && /\d{1,2}[:.]\d{2}/.test(c.name) && !NOT_FOOTBALL.test(text)
-      && /foot|soccer|uefa|epl|premier|league|cup|ppv|event|match|liga|serie|bundes|sport/i.test(text);
+  const cats = fbCats();
+  if (FB.ev && FB.ev.n === A.live.list.length && FB.ev.cats === cats.join() && Date.now() - FB.ev.at < 60000) return FB.ev.list;
+  const set = new Set(cats), now = Date.now(), list = [];
+  A.live.list.forEach((c) => {
+    const ev = eventFromName(c.name, A.live.catName.get(c.cat) || '', set.has(c.cat), now);
+    if (ev) list.push({ c, ev });
   });
+  FB.ev = { n: A.live.list.length, cats: cats.join(), at: now, list };
+  return list;
+}
+function eventTile(e, list, i) {
+  const t = chanTile(e.c, list, i);
+  $('.ct', t).textContent = e.ev.label || e.c.name;
+  $('.cs', t).textContent = (e.ev.time ? e.ev.time + ' · ' : '') + (A.live.catName.get(e.c.cat) || e.c.name);
+  return t;
 }
 const dayLabel = (ms) => {
   const d = new Date(ms), t = new Date();
@@ -1843,8 +1969,10 @@ function renderFootball(keep) {
     box.appendChild(strip(`Your football channels (${yours.length})`, yours.map((c, i) => chanTile(c, yours, i))));
     yours.forEach((c) => { if (!A.epg.has(c.id)) getEpg(c.id); });
   }
-  const ev = eventChannels().sort(byQuality).slice(0, 40); ev.tag = 'ev';
-  if (ev.length && FB.comp === 'All') box.appendChild(strip(`Event channels (${ev.length})`, ev.map((c, i) => chanTile(c, ev, i))));
+  const evs = eventChannels().filter((e) => !e.used)
+    .sort((a, b) => (a.ev.time || '99').localeCompare(b.ev.time || '99') || a.ev.label.localeCompare(b.ev.label)).slice(0, 40);
+  const ev = evs.map((e) => e.c); ev.tag = 'ev';
+  if (ev.length && FB.comp === 'All') box.appendChild(strip(`Event channels (${ev.length})`, evs.map((e, i) => eventTile(e, ev, i))));
   if (!onNow.length && !later.length && !tmrw.length && !FB.scanning) {
     box.appendChild(el('div', 'home-empty muted', FB.comp === 'All'
       ? 'No football found in your provider\'s TV guide for today or tomorrow. Matches only show here if the provider lists them in its guide. Missing a channel? Highlight it in Live TV, press ☰ and choose "Add to Football".'
