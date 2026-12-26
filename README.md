@@ -23,9 +23,12 @@ A clean, remote-friendly IPTV player for Amazon Fire TV and Android TV. Sign in 
    ```
 4. Press **Install**, then **Open**. Accept the notice, then sign in with your own service's server, username and password.
 
-The link above always gets the newest version. To update, run it again and install over the top; your logins and settings stay.
+The link above always gets the newest version. From 1.0.3 the app also tells you when there's an update and installs it for you; you can still run the code again and install over the top. Your logins and settings stay either way.
 
 Supports Fire OS 6 and newer (every Fire TV Stick since 2017) and Android TV 7.1+. Not supported: the Vega OS "Fire TV Stick 4K Select".
+
+## What's new in 1.0.3
+- **Update notices:** the app checks for a new version (at most twice a day) and offers **Update now**, which downloads and installs it for you, keeping your logins and settings. You can also check yourself in Settings › About. The first time, Fire TV asks you to allow Banana IPTV to install apps: switch it on, press Back and choose Update again.
 
 ## What's new in 1.0.2
 - **Subtitles your way:** white or yellow text, and an optional black box behind it (Settings › Playback).

@@ -281,6 +281,85 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------- updates
+    static final String UPDATE_PREFIX = "https://github.com/Marvvv26/Banana-IPTV-Fire-OS/releases/";
+    private volatile boolean updating;
+
+    private void updateStatus(final String js) {
+        runOnUiThread(new Runnable() { @Override public void run() { if (web != null) web.evaluateJavascript(js, null); } });
+    }
+
+    private void downloadAndInstall(String url) {
+        java.io.File out = UpdateProvider.file(this);
+        try {
+            //noinspection ResultOfMethodCallIgnored
+            out.getParentFile().mkdirs();
+            HttpURLConnection c = null;
+            String at = url;
+            for (int hop = 0; hop < 6; hop++) {           // GitHub redirects to its file host
+                c = (HttpURLConnection) new URL(at).openConnection();
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setRequestProperty("User-Agent", UA);
+                int code = c.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String next = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (next == null || !next.startsWith("https://")) throw new IOException("bad redirect");
+                    at = next;
+                    continue;
+                }
+                if (code != 200) throw new IOException("HTTP " + code);
+                break;
+            }
+            if (c == null) throw new IOException("no connection");
+            long total = c.getContentLength(), got = 0;
+            if (total > 200L * 1024 * 1024) throw new IOException("too big");
+            int lastPct = -1;
+            try (InputStream in = c.getInputStream(); java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    fo.write(buf, 0, n);
+                    got += n;
+                    if (got > 200L * 1024 * 1024) throw new IOException("too big");
+                    int pct = total > 0 ? (int) (got * 100 / total) : -1;
+                    if (pct != lastPct && pct % 5 == 0) { lastPct = pct; updateStatus("window.bananaUpdate&&bananaUpdate(" + pct + ")"); }
+                }
+            } finally { c.disconnect(); }
+            runOnUiThread(new Runnable() { @Override public void run() { openInstaller(); } });
+        } catch (Exception e) {
+            CrashLog.write("UPDATE", "Download failed: " + e);
+            updateStatus("window.bananaUpdate&&bananaUpdate(-2)");
+        } finally {
+            updating = false;
+        }
+    }
+
+    private void openInstaller() {
+        // Fire OS 7+ (Android 8+): the person has to allow this app to install updates once.
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow Banana IPTV to install apps (switch it on), then press Back and choose Update again.", Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                updateStatus("window.bananaUpdate&&bananaUpdate(-3)");
+            }
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(UpdateProvider.uri(this), "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            updateStatus("window.bananaUpdate&&bananaUpdate(100)");
+        } catch (Exception e) {
+            CrashLog.write("UPDATE", "Installer failed: " + e);
+            updateStatus("window.bananaUpdate&&bananaUpdate(-3)");
+        }
+    }
+
     // --------------------------------------------------------------- bridge
     /** Methods the page can call as window.BananaNative.x(). Only our own page is ever loaded. */
     private final class Bridge {
@@ -331,6 +410,18 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override public void run() { Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show(); }
             });
+        }
+
+        /**
+         * Downloads a newer version from this app's own GitHub Releases and opens
+         * Android's installer. Android only accepts it if it's signed with the same
+         * key as the installed app, so a tampered file can't replace it.
+         */
+        @JavascriptInterface public void installUpdate(final String url) {
+            if (url == null || !url.startsWith(UPDATE_PREFIX) || !url.endsWith(".apk")) return;
+            if (updating) return;
+            updating = true;
+            new Thread(new Runnable() { @Override public void run() { downloadAndInstall(url); } }).start();
         }
 
         @JavascriptInterface public void exitApp() {

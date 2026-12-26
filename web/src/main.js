@@ -14,7 +14,7 @@ const { Xtream, fromGetPhp, b64 } = require('./xtream.js');
 const { search } = require('./search.js');
 const LEGAL = require('./legal.js');
 
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 // Server filled in when someone adds a new login, so they only type their
 // username and password. Change it here if the provider's address changes
 // ('' leaves the box empty). Editing an existing login keeps its own server.
@@ -2065,6 +2065,7 @@ function renderPane(name, force) {
     [['Version', VERSION + ' (Fire TV)'], ['App build', N.version()], ['Playlists', String(A.playlists.length)]]
       .forEach(([a, b]) => { kv.appendChild(el('b', '', a)); kv.appendChild(el('span', '', b)); });
     p.appendChild(kv);
+    p.appendChild(btn('btn primary', 'Check for updates', () => checkForUpdate(true)));
     p.appendChild(el('div', 'note', 'Banana IPTV is only a player: it includes no channels or subscriptions. Terms of use, privacy and open-source licences are in Settings › Legal.'));
     p.appendChild(el('div', 'note', 'Passwords are encrypted with a key held in the Fire TV\'s secure key store and never shown again. ' +
       'Watch history stores only stream numbers and positions. The app talks only to your IPTV provider.'));
@@ -2159,7 +2160,50 @@ window.addEventListener('resize', debounce(() => {
   vodGrid.render();
 }, 200));
 
+// ------------------------------------------------------------------ updates
+// Looks at this app's GitHub Releases (at most twice a day, or when asked in
+// Settings › About). The download and install are done by the app itself, and
+// Android only accepts an update signed with the same key as the installed app.
+const RELEASES_API = 'https://api.github.com/repos/Marvvv26/Banana-IPTV-Fire-OS/releases/latest';
+function isNewer(a, b) {
+  const x = String(a).split('.').map((n) => parseInt(n, 10) || 0), y = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+async function checkForUpdate(manual) {
+  if (!manual && Date.now() - LS.get('ay.updChecked', 0) < 12 * 3600e3) return;
+  LS.set('ay.updChecked', Date.now());
+  try {
+    const r = await netFetch(RELEASES_API);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const rel = await r.json();
+    const ver = String(rel.tag_name || '').replace(/^v/i, '');
+    const asset = (rel.assets || []).find((a) => a.name === 'BananaIPTV.apk');
+    if (!ver || !asset || !isNewer(ver, VERSION)) { if (manual) toast('You have the latest version (' + VERSION + ')'); return; }
+    if (!manual && LS.get('ay.updSkip', '') === ver) return;
+    if (dialogOpen()) return;
+    openDialog('Update available: ' + ver, 'You have ' + VERSION + '. Updating keeps your logins, favourites and settings.', [
+      { label: 'Update now', primary: true, fn: () => startUpdate(asset.browser_download_url, ver) },
+      { label: 'Later' },
+      { label: 'Skip this version', fn: () => LS.set('ay.updSkip', ver) },
+    ]);
+  } catch (e) {
+    if (manual) toast('Couldn\'t check for updates right now');
+  }
+}
+function startUpdate(url, ver) {
+  if (!N.installUpdate) { toast('Get ' + ver + ' with the Downloader code 3593294'); return; }
+  toast('Downloading ' + ver + '…');
+  N.installUpdate(url);
+}
+window.bananaUpdate = (pct) => {
+  if (pct === -2) toast('The update didn\'t download. Try again later, or use the Downloader code 3593294.');
+  else if (pct === -3) toast('Couldn\'t open the installer. Use the Downloader code 3593294 instead.');
+  else if (pct > 0 && pct < 100 && pct % 25 === 0) toast('Downloading update… ' + pct + '%');
+};
+
 function startApp() {
+  setTimeout(() => checkForUpdate(false), 8000);
   if (!A.playlists.length) { openSetup(null); hideSplash(); return; }
   if ((A.profiles.length > 1 && S.askProfile !== false) || (A.prof && A.prof.locked && LS.get('ay.pin', null))) { go('profiles'); hideSplash(); return; }
   connect(playlistFor(A.prof));
